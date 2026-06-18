@@ -26,6 +26,9 @@ BLAST_PROGRAM = "blastp"
 # Tempo de espera (em segundos) entre cada estirpe para evitar bloqueios
 DELAY_BETWEEN_STRAINS = 10
 
+# Nome do ficheiro consolidado final (será guardado na OUTPUT_DIR)
+CONSOLIDATED_FILENAME = "todos_resultados_blast.csv"
+
 # ====================================================================
 
 def run_blast_for_strain(fasta_path, output_csv_path):
@@ -150,6 +153,49 @@ def run_blast_for_strain(fasta_path, output_csv_path):
     except Exception as e:
         print(f"Erro ao gravar o ficheiro CSV {output_csv_path}: {e}")
 
+def consolidate_csvs(output_dir, consolidated_path):
+    """Lê todos os CSVs individuais e junta-os num único CSV, adicionando a coluna Strain_ID."""
+    print("A consolidar todos os resultados individuais num único ficheiro...")
+    
+    search_pattern = os.path.join(output_dir, "*_blast_results.csv")
+    csv_files = glob.glob(search_pattern)
+    
+    # Excluir o próprio ficheiro consolidado da lista (caso ele já existisse)
+    csv_files = [f for f in csv_files if os.path.abspath(f) != os.path.abspath(consolidated_path)]
+    
+    if not csv_files:
+        print("Nenhum ficheiro CSV individual encontrado para consolidar.")
+        return
+
+    consolidated_rows = []
+    # Definir colunas do CSV final (com o Strain_ID no início)
+    fieldnames = ["Strain_ID", "Query_ID", "NCBI_ID", "Protein_Function", "Percent_Identity", "Query_Cover"]
+
+    for csv_file in sorted(csv_files):
+        # Determinar o ID da estirpe baseando-se no nome do ficheiro
+        filename = os.path.basename(csv_file)
+        strain_id = filename.replace("_blast_results.csv", "")
+        
+        try:
+            with open(csv_file, mode="r", newline="", encoding="utf-8") as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    # Construir a nova linha com a estirpe
+                    new_row = {"Strain_ID": strain_id}
+                    new_row.update(row)
+                    consolidated_rows.append(new_row)
+        except Exception as e:
+            print(f"Erro ao ler o ficheiro {csv_file} para consolidação: {e}")
+
+    try:
+        with open(consolidated_path, mode="w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(consolidated_rows)
+        print(f"Sucesso: Todos os resultados foram consolidados em '{consolidated_path}'!")
+    except Exception as e:
+        print(f"Erro ao gravar o ficheiro consolidado: {e}")
+
 def main():
     # Encontrar todos os ficheiros .fasta ou .fa na pasta de entrada
     search_pattern = os.path.join(INPUT_DIR, "*")
@@ -176,7 +222,11 @@ def main():
         time.sleep(DELAY_BETWEEN_STRAINS)
         print()
 
-    print("Pipeline concluído!")
+    # Consolidar todos os CSVs gerados
+    consolidated_csv_path = os.path.join(OUTPUT_DIR, CONSOLIDATED_FILENAME)
+    consolidate_csvs(OUTPUT_DIR, consolidated_csv_path)
+    
+    print("\nPipeline concluído com sucesso!")
 
 if __name__ == "__main__":
     main()
